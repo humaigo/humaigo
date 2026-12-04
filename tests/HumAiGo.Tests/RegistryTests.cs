@@ -332,4 +332,29 @@ public class RegistryTests
         var callMethod = tools["CallMethod"].GetProperty("inputSchema").GetProperty("properties");
         Assert.Equal("{}", callMethod.GetProperty("argumentsJson").GetProperty("default").GetString());
     }
+
+    [Fact]
+    public void The_method_list_as_json_gives_every_tool_with_its_schema_and_its_kind()
+    {
+        using var t = new TempRegistry();
+        t.Call("AddMethod", ("methodCode", """
+            [McpMethod("Greets someone")]
+            public string Greet([System.ComponentModel.Description("Who to greet")] string name, string greeting = "Hello") => greeting + ", " + name;
+            """));
+
+        using var list = JsonDocument.Parse(t.Call("GetAvailableMethods", ("format", "json")));
+        var tools = list.RootElement.EnumerateArray().ToDictionary(tool => tool.GetProperty("name").GetString()!);
+
+        Assert.Equal(t.Registry.GetToolsForMcp().Count(), tools.Count);
+        Assert.Equal("base", tools["AddMethod"].GetProperty("kind").GetString());
+        Assert.Equal("dynamic", tools["Greet"].GetProperty("kind").GetString());
+
+        var greet = tools["Greet"].GetProperty("inputSchema");
+        Assert.Equal("Who to greet", greet.GetProperty("properties").GetProperty("name").GetProperty("description").GetString());
+        Assert.Equal("Hello", greet.GetProperty("properties").GetProperty("greeting").GetProperty("default").GetString());
+        Assert.Equal(new[] { "name" }, greet.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+
+        // The text form stays the default, for assistants.
+        Assert.StartsWith("Available tools (", t.Call("GetAvailableMethods"));
+    }
 }

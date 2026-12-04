@@ -226,10 +226,28 @@ public class BaseMethodsRegistry
         }
     }
 
-    // The tool list, as text. Clients usually do not refresh tools/list after AddMethod, so the assistant reads it here.
-    [McpMethod("Returns the current list of available methods (MCP tools) with their schemas")]
-    public string GetAvailableMethods()
+    // The tool list. Clients usually do not refresh tools/list after AddMethod, so the assistant reads it here.
+    // As json it gives every tool with its input schema, in the shape of MCP tools/list, so that a page or another
+    // client can build its forms from one call.
+    [McpMethod("Returns the current list of available methods (MCP tools). As text: their names and descriptions. As json: every tool with its input schema, as in MCP tools/list, and whether it is a base or a dynamic method")]
+    public string GetAvailableMethods(
+        [Description("text (the default) or json")] string format = "text")
     {
+        if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+        {
+            var baseNames = typeof(BaseMethodsRegistry)
+                .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .Where(method => method.GetCustomAttribute<McpMethodAttribute>() != null)
+                .Select(method => method.Name)
+                .ToHashSet();
+
+            var tools = JsonSerializer.SerializeToNode(_mcpMethodRegistry.GetToolsForMcp())!.AsArray();
+            foreach (var tool in tools)
+                tool!["kind"] = baseNames.Contains(tool["name"]!.GetValue<string>()) ? "base" : "dynamic";
+
+            return tools.ToJsonString();
+        }
+
         var methods = _mcpMethodRegistry.Methods;
         var lines = methods.Select(kvp => $"- {kvp.Key}: {kvp.Value.GetCustomAttribute<McpMethodAttribute>()?.Description}");
 
